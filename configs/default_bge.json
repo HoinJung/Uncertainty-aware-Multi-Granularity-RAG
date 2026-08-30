@@ -1,0 +1,19 @@
+{
+  "dense_model": "bge-m3",
+  "dense_pooling": "cls",
+  "sparse_model": "naver/splade-cocondenser-ensembledistil",
+  "granularity": 4,
+  "umg_granularities": [2, 4, 8, 16, 32],
+  "context_budget_tokens": 900,
+  "methods": [
+    "standard_rag",
+    "summarized_rag",
+    "splade_only",
+    "simple_hybrid",
+    "reranker",
+    "umg",
+    "umgp"
+  ],
+  "datasets": ["nq", "hotpotqa"],
+  "generators": ["qwen", "llama"]
+}

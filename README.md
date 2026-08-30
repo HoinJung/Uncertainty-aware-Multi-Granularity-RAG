@@ -1,0 +1,194 @@
+# Uncertainty-aware Multi-Granularity RAG
+
+Clean reference implementation for **Uncertainty-aware Multi-Granularity RAG
+(UMG-RAG)** and its parent-promotion extension **UMGP-RAG**.
+
+The repository evaluates retrieval and generation for fine-grained RAG with interchangeable dense and sparse retrievers. The main methods are:
+
+- `umg`: uncertainty-aware multi-granularity dense+sparse context selection.
+- `umgp`: `umg` with parent promotion and overlap-aware de-duplication.
+
+The code intentionally treats the sparse retriever as a plug-in expert. The default sparse model is SPLADE, but the method can use any sparse index that exposes scores over the same retrieval units.
+
+The repository name is `Uncertainty-aware-Multi-Granularity-RAG`; the Python
+package remains `umgprag` for compatibility with the experiment entry points.
+
+## Methods
+
+- `standard_rag`: dense document retrieval.
+- `summarized_rag`: dense document retrieval with summarized reader context.
+- `splade_only`: SPLADE retrieval at a fixed chunk size.
+- `simple_hybrid`: fixed-granularity dense+SPLADE reciprocal-rank fusion.
+- `reranker`: dense candidates reranked by a cross encoder.
+- `longrag`: dense retrieval over longer chunks.
+- `longllmlingua`: standard retrieval with LongLLMLingua prompt compression.
+- `ms_poe_fixed`: standard retrieval with an MS-PoE-style position intervention.
+- `pine`: standard retrieval with a PINE-style position intervention.
+- `replug`: standard retrieval with REPLUG-style document-conditioned generation.
+- `lightrag`: LightRAG retrieval exported into the same generation/evaluation interface.
+- `umg`: proposed uncertainty-aware multi-granularity hybrid retrieval.
+- `umgp`: proposed parent-promoted overlap-aware variant.
+
+## Public Datasets And Models
+
+Datasets:
+
+- Natural Questions (NQ)
+- HotPotQA
+
+Dense retrievers:
+
+- `bert` -> `bert-base-uncased`
+- `bge-m3` -> `BAAI/bge-m3`
+- `qwen` -> `Qwen/Qwen3-Embedding-4B`
+
+Sparse retrievers:
+
+- default: `naver/splade-cocondenser-ensembledistil`
+- optional ablation: `naver/splade-v3`
+
+Generators:
+
+- `qwen` -> `Qwen/Qwen2.5-3B-Instruct`
+- `llama` -> `meta-llama/Llama-3.2-3B-Instruct`
+
+Optional comparison repositories:
+
+- LongLLMLingua: `microsoft/LLMLingua`
+- Ms-PoE: `VITA-Group/Ms-PoE`
+- PINE: `wzq016/PINE`
+- LightRAG: `HKUDS/LightRAG`
+- REPLUG: `SashaBoguraev/REPLUG`
+
+Some models require accepting their upstream licenses before downloading.
+
+## Data Layout
+
+This clean repository does not include datasets, generated caches, model weights, or experiment results. Prepare KILT-style validation files:
+
+```text
+kilt_data_processing/
+  nq/validation.jsonl
+  hotpotqa/validation.jsonl
+```
+
+Each line should contain the fields used by the evaluation scripts:
+
+```json
+{"id": "...", "input": "question text", "output": [{"answer": "gold answer"}]}
+```
+
+The cache builder writes dense and sparse retrieval units to:
+
+```text
+database_cache/
+```
+
+Both `kilt_data_processing/` and `database_cache/` are ignored by git.
+
+If you start from a public corpus JSONL, create retrieval-unit item caches first:
+
+```bash
+python build_item_caches.py \
+  --dataset nq \
+  --corpus_jsonl path/to/nq_corpus.jsonl \
+  --dense_models bert bge-m3 qwen \
+  --granularities standard 2 4 8 16 32
+```
+
+The corpus JSONL should expose `doc_id` or `id`, optional `title`, and `text` or `full_text`.
+
+## Installation
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
+```
+
+For optional comparison baselines:
+
+```bash
+./scripts/create_comparison_env.sh
+```
+
+## Build Caches
+
+Build SPLADE caches for both datasets and all granularities:
+
+```bash
+GPU_ID=0 ./scripts/build_splade_bge.sh
+```
+
+Use SPLADE-v3 instead:
+
+```bash
+SPARSE_MODEL=naver/splade-v3 GPU_ID=0 ./scripts/build_splade_bge.sh
+```
+
+Dense caches are built on demand when scripts are run with `BUILD_DENSE=1`.
+
+## Run Full Experiments
+
+Run one dense retriever per GPU:
+
+```bash
+GPU_ID=0 ./scripts/run_full_bert_gpu0.sh
+GPU_ID=1 ./scripts/run_full_bge_m3_gpu1.sh
+GPU_ID=2 ./scripts/run_full_qwen3_gpu2.sh
+```
+
+Useful controls:
+
+```bash
+MAX_QUESTIONS=100 DRY_RUN=1 ./scripts/run_full_bge_m3_gpu1.sh
+BUILD_SPARSE=1 ./scripts/run_full_qwen3_gpu2.sh
+```
+
+The default method set is:
+
+```text
+standard_rag splade_only simple_hybrid umg umgp
+```
+
+The BERT script owns shared SPLADE-only runs. BGE-M3 uses CLS pooling, and Qwen3-Embedding uses EOS pooling.
+
+## Run Retrieval Or Generation Directly
+
+Retrieval:
+
+```bash
+python run_retrieval_eval.py \
+  --datasets nq hotpotqa \
+  --methods standard_rag simple_hybrid umg umgp \
+  --dense_model bge-m3 \
+  --dense_pooling cls \
+  --build_dense \
+  --skip_existing
+```
+
+Generation from saved retrieval JSONs:
+
+```bash
+python run_generation_eval.py \
+  --dataset nq \
+  --generator llama \
+  --methods standard_rag simple_hybrid umg umgp \
+  --dense_model bge-m3 \
+  --dense_pooling cls \
+  --retrieval_dir results/full/bge-m3/retrieval \
+  --skip_existing
+```
+
+## Reports
+
+Create point-estimate and bootstrap reports from finished JSON files:
+
+```bash
+python summarize_results.py --input_dir results --output results/summary.csv
+python make_report.py --input_dir results --output results/full_report.html
+python make_bootstrap_report.py --input_dir results --output results/bootstrap_report.html
+```
+
+The bootstrap report uses saved per-question outputs; it does not rerun retrieval or generation.

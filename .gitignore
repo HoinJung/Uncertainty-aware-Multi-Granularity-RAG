@@ -1,0 +1,28 @@
+# Python environments and bytecode
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Downloaded datasets, retrieval indexes, model caches, and experiment artefacts
+data/
+kilt_data_processing/
+database_cache/
+results/
+outputs/
+checkpoints/
+wandb/
+*.pt
+*.pth
+*.safetensors
+*.faiss
+*.index
+
+# Optional third-party baseline checkouts
+external/
+
+# Local papers and editor files
+*.pdf
+.DS_Store
+.idea/
+.vscode/
