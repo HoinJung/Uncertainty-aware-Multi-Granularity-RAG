@@ -64,39 +64,82 @@ Some models require accepting their upstream licenses before downloading.
 
 ## Data Layout
 
-This clean repository does not include datasets, generated caches, model weights, or experiment results. Prepare KILT-style validation files:
+### Reproduce the NQ and HotpotQA corpora
+
+Download the [KILT Wikipedia snapshot and validation splits](https://github.com/facebookresearch/KILT)
+and run the corpus builder from the repository root. The Wikipedia download is about 35 GiB.
+If you already have the source files, pass their locations to the builder directly.
+
+```bash
+mkdir -p data/kilt
+curl --fail --location https://dl.fbaipublicfiles.com/KILT/kilt_knowledgesource.json \
+  --output data/kilt/kilt_knowledgesource.json
+curl --fail --location https://dl.fbaipublicfiles.com/KILT/nq-dev-kilt.jsonl \
+  --output data/kilt/nq-dev-kilt.jsonl
+curl --fail --location https://dl.fbaipublicfiles.com/KILT/hotpotqa-dev-kilt.jsonl \
+  --output data/kilt/hotpotqa-dev-kilt.jsonl
+
+python prepare_kilt_corpora.py \
+  --wikipedia data/kilt/kilt_knowledgesource.json \
+  --validation-dir data/kilt
+```
+
+The builder uses the [ordered Wikipedia page IDs](corpus_manifests/) from the
+original experiments, including the 10,000 sampled distractors for each dataset.
+It checks the validation provenance against those IDs and preserves the original
+document order. The output contains 14,274 NQ documents and 20,519 HotpotQA
+documents. The builder needs only Python's standard library and scans the
+Wikipedia source once for both datasets. To build only one, pass
+`--datasets nq` or `--datasets hotpotqa`.
 
 ```text
 kilt_data_processing/
-  nq/validation.jsonl
-  hotpotqa/validation.jsonl
+  nq/
+    corpus.jsonl
+    validation.jsonl
+  hotpotqa/
+    corpus.jsonl
+    validation.jsonl
 ```
 
-Each line should contain the fields used by the evaluation scripts:
-
-```json
-{"id": "...", "input": "question text", "output": [{"answer": "gold answer"}]}
-```
-
-The cache builder writes dense and sparse retrieval units to:
-
-```text
-database_cache/
-```
-
-Both `kilt_data_processing/` and `database_cache/` are ignored by git.
-
-If you start from a public corpus JSONL, create retrieval-unit item caches first:
+Install the requirements below, then build the retrieval-unit item caches.
 
 ```bash
-python build_item_caches.py \
-  --dataset nq \
-  --corpus_jsonl path/to/nq_corpus.jsonl \
-  --dense_models bert bge-m3 qwen \
-  --granularities standard 2 4 8 16 32
+for dataset in nq hotpotqa; do
+  python build_item_caches.py \
+    --dataset "$dataset" \
+    --corpus_jsonl "kilt_data_processing/$dataset/corpus.jsonl" \
+    --dense_models bert bge-m3 qwen \
+    --granularities standard 2 4 8 16 32
+done
 ```
 
-The corpus JSONL should expose `doc_id` or `id`, optional `title`, and `text` or `full_text`.
+The corpus uses one JSON object per line with `doc_id`, `title`, and `text`.
+The item caches are written to `database_cache/`. Git ignores the downloaded
+data, generated datasets, and caches.
+
+The validation files can also be exported from the
+[Hugging Face KILT tasks dataset](https://huggingface.co/datasets/facebook/kilt_tasks).
+The original experiments used the revision pinned in this command.
+
+```bash
+python -m pip install datasets
+mkdir -p data/kilt
+python - <<'PY'
+import json
+
+from datasets import load_dataset
+
+for dataset in ("nq", "hotpotqa"):
+    rows = load_dataset(
+        "facebook/kilt_tasks", dataset, split="validation",
+        revision="0f7881c6bf693742af91a31b4d8f827db2f41233",
+    )
+    with open(f"data/kilt/{dataset}-dev-kilt.jsonl", "w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+PY
+```
 
 ## Installation
 
